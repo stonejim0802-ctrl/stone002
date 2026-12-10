@@ -700,6 +700,41 @@ interface WebLlmEngineLike {
 let cachedWebLlmEngine: WebLlmEngineLike | null = null;
 let cachedWebLlmModelId: string | null = null;
 let webLlmLoadingPromise: Promise<WebLlmEngineLike> | null = null;
+// The model id a load currently in flight is for. Unlike
+// cachedWebLlmModelId (set only once a load succeeds), this is set as soon
+// as a load starts, so a second ensureWebLlmEngine call can tell whether
+// the in-flight load is for the model it wants.
+let webLlmLoadingModelId: string | null = null;
+
+// --- Single in-flight local inference -------------------------------------
+// WebLLM (WebGPU) engines are not safe for concurrent completions: two
+// generations sharing one engine race inside the GPU buffer lifecycle and
+// surface as `Failed to execute 'mapAsync' on 'GPUBuffer': Buffer was
+// unmapped before mapping was resolved`. Chat replies, reply suggestions
+// and character creation all funnel through runChatStreamWithProvider, so
+// serialize every local (WebLLM / WASM) generation there and at most one
+// ever runs at a time.
+let localInferenceQueue: Promise<unknown> = Promise.resolve();
+
+function enqueueLocalInference<T>(task: () => Promise<T>): Promise<T> {
+  const run = localInferenceQueue.then(task, task);
+  localInferenceQueue = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
+}
+
+async function unloadCachedWebLlmEngine(): Promise<void> {
+  if (!cachedWebLlmEngine) return;
+  try {
+    await cachedWebLlmEngine.unload?.();
+  } catch {
+    // Ignore unload errors: the engine is being discarded either way.
+  }
+  cachedWebLlmEngine = null;
+  cachedWebLlmModelId = null;
+}
 
 type TransformersGenerator = (
   messages: Array<{ role: string; content: string }>,
@@ -788,20 +823,29 @@ async function ensureWebLlmEngine(
     return cachedWebLlmEngine;
   }
 
-  if (webLlmLoadingPromise && cachedWebLlmModelId === modelId) {
+  if (webLlmLoadingPromise && webLlmLoadingModelId === modelId) {
     return webLlmLoadingPromise;
   }
 
-  if (cachedWebLlmEngine && cachedWebLlmModelId !== modelId) {
+  // A load for a different model is still in flight: let it settle first.
+  // Unloading an engine while it is still being created unmaps its GPU
+  // buffers mid-load and is one way the mapAsync error is produced.
+  if (webLlmLoadingPromise) {
     try {
-      await cachedWebLlmEngine.unload?.();
+      await webLlmLoadingPromise;
     } catch {
-      // Ignore unload errors
+      // The failed load already cleared its own state; continue below.
     }
-    cachedWebLlmEngine = null;
   }
 
-  cachedWebLlmModelId = modelId;
+  if (cachedWebLlmEngine && cachedWebLlmModelId !== modelId) {
+    await unloadCachedWebLlmEngine();
+  }
+
+  // NOTE: cachedWebLlmModelId is only set once this load succeeds (below).
+  // Marking it before the load completes made concurrent callers believe
+  // an engine was ready while its GPU buffers were still being created.
+  webLlmLoadingModelId = modelId;
   onProgress?.({
     state: 'loading',
     progress: 2,
@@ -824,6 +868,7 @@ async function ensureWebLlmEngine(
         },
       });
       cachedWebLlmEngine = engine as unknown as WebLlmEngineLike;
+      cachedWebLlmModelId = modelId;
       onProgress?.({
         state: 'ready',
         progress: 100,
@@ -837,6 +882,7 @@ async function ensureWebLlmEngine(
       throw err;
     } finally {
       webLlmLoadingPromise = null;
+      webLlmLoadingModelId = null;
     }
   })();
 
@@ -945,11 +991,13 @@ export async function preloadFreeAiEngine(
     return;
   }
   if (config.provider === 'webllm') {
-    await ensureWebLlmEngine(config.webllmModel, onProgress);
+    // Serialize with any generation in flight: loading/unloading here
+    // while a chat reply is being generated would unmap its GPU buffers.
+    await enqueueLocalInference(() => ensureWebLlmEngine(config.webllmModel, onProgress));
     return;
   }
   if (config.provider === 'wasm') {
-    await ensureWasmGenerator(onProgress);
+    await enqueueLocalInference(() => ensureWasmGenerator(onProgress));
     return;
   }
   if (config.provider === 'chrome') {
@@ -1074,8 +1122,22 @@ async function runChatStreamWithProvider(
     maxTokens?: number;
     onToken?: (delta: string) => void;
     onProgress?: (p: FreeAiProgress) => void;
-  }
+  },
+  // Internal: true when this call is already running inside the local
+  // inference queue (e.g. the WASM fallback below). The queue must only
+  // ever be entered once per generation, or the fallback would deadlock
+  // waiting behind the call it is part of.
+  isQueued = false,
 ): Promise<string> {
+  // Local engines share one WebGPU/WASM runtime, so concurrent generations
+  // corrupt each other's GPU buffers (mapAsync / unmapped-buffer errors).
+  // Serialize them; cloud / Ollama / Chrome calls are unaffected.
+  if (!isQueued && (config.provider === 'webllm' || config.provider === 'wasm')) {
+    return enqueueLocalInference(() =>
+      runChatStreamWithProvider(config, messages, options, true),
+    );
+  }
+
   const maxTokens = options.maxTokens ?? 360;
   const filter = createThinkTagStreamFilter((delta) => options.onToken?.(delta));
 
@@ -1263,17 +1325,29 @@ async function runChatStreamWithProvider(
       return filter.flush();
     } catch (webgpuErr) {
       const msg = webgpuErr instanceof Error ? webgpuErr.message : String(webgpuErr);
-      if (/webgpu|gpu|adapter|shader|f16|device/i.test(msg) && !cachedWebLlmEngine) {
+      // Match the WebGPU failure family, including the exact error seen in
+      // the wild: "Failed to execute 'mapAsync' on 'GPUBuffer': Buffer was
+      // unmapped before mapping was resolved."
+      const isWebGpuFailure =
+        /mapasync|gpubuffer|unmapped|webgpu|gpu|adapter|shader|f16|device/i.test(msg);
+      if (isWebGpuFailure) {
+        // The previous fallback only ran when no engine was cached, so a
+        // failure during generation — the common case, after the engine had
+        // loaded successfully — was rethrown as a dead error box instead of
+        // falling back. Discard the broken engine first so the next
+        // WebLLM attempt reloads it fresh instead of reusing it.
+        await unloadCachedWebLlmEngine();
         options.onProgress?.({
           state: 'loading',
           progress: 5,
-          text: '此裝置不支援 WebGPU，自動切換至 C 級通用 CPU 免費開源模型...',
+          text: 'WebGPU 引擎發生錯誤，自動切換至 C 級通用 CPU 免費開源模型...',
           modelLabel: 'Qwen2.5 0.5B (CPU)',
         });
         return runChatStreamWithProvider(
           { ...config, provider: 'wasm' },
           messages,
-          options
+          options,
+          true,
         );
       }
       throw webgpuErr;
