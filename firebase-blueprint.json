@@ -1,0 +1,372 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private profile record for an authenticated user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "photoURL": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500
+        },
+        "preferencesCompleted": {
+          "type": "boolean"
+        },
+        "personaNickname": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 24
+        },
+        "userGender": {
+          "type": "string",
+          "enum": ["male", "female", "nonbinary", "unspecified"],
+          "maxLength": 20
+        },
+        "preferredCharGender": {
+          "type": "string",
+          "enum": ["male", "female", "all", "neutral"],
+          "maxLength": 20
+        },
+        "romanceOrientation": {
+          "type": "string",
+          "enum": ["hetero", "same_sex", "bi_pan", "platonic", "open"],
+          "maxLength": 20
+        },
+        "favoriteCategories": {
+          "type": "array",
+          "description": "Up to 8 preferred character categories from the static allowlist."
+        },
+        "favoriteTraits": {
+          "type": "array",
+          "description": "Up to 6 preferred personality traits from the static allowlist."
+        },
+        "encryptionSalt": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_\\-]+$"
+        },
+        "encryptionWrappedKey": {
+          "type": "string",
+          "minLength": 32,
+          "maxLength": 256,
+          "pattern": "^[A-Za-z0-9_\\-]+$"
+        },
+        "encryptionWrapIv": {
+          "type": "string",
+          "minLength": 12,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_\\-]+$"
+        },
+        "encryptionIterations": {
+          "type": "integer"
+        },
+        "encryptionVersion": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "photoURL", "createdAt", "updatedAt"]
+    },
+    "CustomCharacter": {
+      "title": "CustomCharacter",
+      "description": "A user-created general-audience AI character persona stored in Firestore.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "category": {
+          "type": "string",
+          "enum": ["浪漫戀愛", "都市校園", "古風仙俠", "奇幻冒險", "科幻未來", "懸疑推理", "歷史人文", "日常療癒"],
+          "maxLength": 20
+        },
+        "gender": {
+          "type": "string",
+          "enum": ["male", "female", "neutral"],
+          "maxLength": 10
+        },
+        "tagline": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "personality": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "backstory": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1200
+        },
+        "greeting": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "speakingStyle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "portraitPreset": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "customPortraitUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 160000,
+          "pattern": "^(|data:image\\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+)$"
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["public", "private"],
+          "maxLength": 10
+        },
+        "creatorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "title",
+        "category",
+        "tagline",
+        "personality",
+        "backstory",
+        "greeting",
+        "speakingStyle",
+        "portraitPreset",
+        "visibility",
+        "creatorName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "A persistent chat session between a user and an AI character.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "characterId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "characterName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "characterTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "portraitPreset": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sceneMood": {
+          "type": "string",
+          "enum": ["心動約會", "日常閒聊", "故事推進", "深度對談", "懸疑探索"],
+          "maxLength": 20
+        },
+        "lastMessagePreview": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 600
+        },
+        "messageCount": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "characterId",
+        "characterName",
+        "characterTitle",
+        "portraitPreset",
+        "sceneMood",
+        "lastMessagePreview",
+        "messageCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "An individual turn in a character conversation subcollection.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["user", "model"],
+          "maxLength": 10
+        },
+        "content": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 12000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "role", "content", "createdAt"]
+    },
+    "CharacterStats": {
+      "title": "CharacterStats",
+      "description": "Public aggregate usage counters (unique users and total chat interactions) per character.",
+      "type": "object",
+      "properties": {
+        "characterId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "isPublicStats": {
+          "type": "boolean"
+        },
+        "userCount": {
+          "type": "integer"
+        },
+        "usageCount": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["characterId", "isPublicStats", "userCount", "usageCount", "createdAt", "updatedAt"]
+    },
+    "CharacterParticipant": {
+      "title": "CharacterParticipant",
+      "description": "Private marker proving a unique authenticated user has interacted with a character, used to atomically guard userCount increments.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "characterId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "characterId", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile documents owned strictly by userId."
+    },
+    "/characters/{characterId}": {
+      "schema": { "$ref": "#/entities/CustomCharacter" },
+      "description": "Custom AI character personas created and owned by a user."
+    },
+    "/conversations/{conversationId}": {
+      "schema": { "$ref": "#/entities/Conversation" },
+      "description": "Chat threads between a user and a character."
+    },
+    "/conversations/{conversationId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Individual messages belonging to a conversation."
+    },
+    "/characterStats/{characterId}": {
+      "schema": { "$ref": "#/entities/CharacterStats" },
+      "description": "Public aggregate userCount and usageCount metrics per character."
+    },
+    "/characterStats/{characterId}/participants/{userId}": {
+      "schema": { "$ref": "#/entities/CharacterParticipant" },
+      "description": "Per-user participation marker for unique userCount deduplication."
+    }
+  }
+}

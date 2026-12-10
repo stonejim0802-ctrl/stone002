@@ -1,0 +1,380 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: Default-deny all unmatched paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidBase64Url(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen && val.matches('^[A-Za-z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    // --- Validation Blueprints (Synced verbatim with firebase-blueprint.json) ---
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'photoURL', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'photoURL',
+          'preferencesCompleted', 'personaNickname', 'userGender',
+          'preferredCharGender', 'romanceOrientation',
+          'favoriteCategories', 'favoriteTraits',
+          'encryptionSalt', 'encryptionWrappedKey', 'encryptionWrapIv',
+          'encryptionIterations', 'encryptionVersion',
+          'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.uid == request.auth.uid
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.photoURL is string && data.photoURL.size() >= 0 && data.photoURL.size() <= 500
+        && (!('preferencesCompleted' in data) || data.preferencesCompleted is bool)
+        && (!('personaNickname' in data) || (data.personaNickname is string && data.personaNickname.size() >= 0 && data.personaNickname.size() <= 24))
+        && (!('userGender' in data) || (data.userGender is string && data.userGender.size() >= 1 && data.userGender.size() <= 20 && data.userGender in ['male', 'female', 'nonbinary', 'unspecified']))
+        && (!('preferredCharGender' in data) || (data.preferredCharGender is string && data.preferredCharGender.size() >= 1 && data.preferredCharGender.size() <= 20 && data.preferredCharGender in ['male', 'female', 'all', 'neutral']))
+        && (!('romanceOrientation' in data) || (data.romanceOrientation is string && data.romanceOrientation.size() >= 1 && data.romanceOrientation.size() <= 20 && data.romanceOrientation in ['hetero', 'same_sex', 'bi_pan', 'platonic', 'open']))
+        && (!('favoriteCategories' in data) || (
+          data.favoriteCategories is list
+          && data.favoriteCategories.size() <= 8
+          && (data.favoriteCategories.size() == 0 || data.favoriteCategories[0] is string)
+          && data.favoriteCategories.hasOnly(['浪漫戀愛', '都市校園', '古風仙俠', '奇幻冒險', '科幻未來', '懸疑推理', '歷史人文', '日常療癒'])
+        ))
+        && (!('favoriteTraits' in data) || (
+          data.favoriteTraits is list
+          && data.favoriteTraits.size() <= 6
+          && (data.favoriteTraits.size() == 0 || data.favoriteTraits[0] is string)
+          && data.favoriteTraits.hasOnly(['溫柔療癒', '高冷傲嬌', '陽光直球', '沉穩守護', '知性文藝', '幽默俏皮', '神祕推理', '青梅竹馬'])
+        ))
+        && (!('encryptionSalt' in data) || isValidBase64Url(data.encryptionSalt, 16, 64))
+        && (!('encryptionWrappedKey' in data) || isValidBase64Url(data.encryptionWrappedKey, 32, 256))
+        && (!('encryptionWrapIv' in data) || isValidBase64Url(data.encryptionWrapIv, 12, 64))
+        && (!('encryptionIterations' in data) || (data.encryptionIterations is int && data.encryptionIterations >= 310000 && data.encryptionIterations <= 1000000))
+        && (!('encryptionVersion' in data) || (data.encryptionVersion is int && data.encryptionVersion >= 1 && data.encryptionVersion <= 10))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCharacter(data) {
+      return data.keys().hasAll([
+          'ownerId', 'name', 'title', 'category', 'tagline',
+          'personality', 'backstory', 'greeting', 'speakingStyle',
+          'portraitPreset', 'visibility', 'creatorName', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'name', 'title', 'category', 'gender', 'tagline',
+          'personality', 'backstory', 'greeting', 'speakingStyle',
+          'portraitPreset', 'customPortraitUrl', 'visibility', 'creatorName', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.ownerId == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 40
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 60
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 20
+        && data.category in ['浪漫戀愛', '都市校園', '古風仙俠', '奇幻冒險', '科幻未來', '懸疑推理', '歷史人文', '日常療癒']
+        && (!('gender' in data) || (data.gender is string && data.gender.size() >= 1 && data.gender.size() <= 10 && data.gender in ['male', 'female', 'neutral']))
+        && data.tagline is string && data.tagline.size() >= 1 && data.tagline.size() <= 120
+        && data.personality is string && data.personality.size() >= 1 && data.personality.size() <= 300
+        && data.backstory is string && data.backstory.size() >= 1 && data.backstory.size() <= 1200
+        && data.greeting is string && data.greeting.size() >= 1 && data.greeting.size() <= 500
+        && data.speakingStyle is string && data.speakingStyle.size() >= 1 && data.speakingStyle.size() <= 200
+        && data.portraitPreset is string && data.portraitPreset.size() >= 1 && data.portraitPreset.size() <= 64 && data.portraitPreset.matches('^[a-zA-Z0-9_\\-]+$')
+        && (!('customPortraitUrl' in data) || (
+          data.customPortraitUrl is string
+          && data.customPortraitUrl.size() <= 160000
+          && (data.customPortraitUrl.size() == 0 || data.customPortraitUrl.matches('^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$'))
+        ))
+        && data.visibility is string && data.visibility.size() >= 1 && data.visibility.size() <= 10
+        && data.visibility in ['public', 'private']
+        && data.creatorName is string && data.creatorName.size() >= 1 && data.creatorName.size() <= 80
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidConversation(data) {
+      return data.keys().hasAll([
+          'ownerId', 'characterId', 'characterName', 'characterTitle',
+          'portraitPreset', 'sceneMood', 'lastMessagePreview', 'messageCount',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'characterId', 'characterName', 'characterTitle',
+          'portraitPreset', 'sceneMood', 'lastMessagePreview', 'messageCount',
+          'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.ownerId == request.auth.uid
+        && data.characterId is string && data.characterId.size() >= 1 && data.characterId.size() <= 128 && data.characterId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.characterName is string && data.characterName.size() >= 1 && data.characterName.size() <= 40
+        && data.characterTitle is string && data.characterTitle.size() >= 1 && data.characterTitle.size() <= 60
+        && data.portraitPreset is string && data.portraitPreset.size() >= 1 && data.portraitPreset.size() <= 64 && data.portraitPreset.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.sceneMood is string && data.sceneMood.size() >= 1 && data.sceneMood.size() <= 20
+        && data.sceneMood in ['心動約會', '日常閒聊', '故事推進', '深度對談', '懸疑探索']
+        && data.lastMessagePreview is string && data.lastMessagePreview.size() >= 0 && data.lastMessagePreview.size() <= 600
+        && data.messageCount is int && data.messageCount >= 0 && data.messageCount <= 5000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMessage(data) {
+      return data.keys().hasAll(['ownerId', 'role', 'content', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'role', 'content', 'createdAt'])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.ownerId == request.auth.uid
+        && data.role is string && data.role.size() >= 1 && data.role.size() <= 10
+        && data.role in ['user', 'model']
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 12000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidCharacterStats(data) {
+      return data.keys().hasAll(['characterId', 'isPublicStats', 'userCount', 'usageCount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['characterId', 'isPublicStats', 'userCount', 'usageCount', 'createdAt', 'updatedAt'])
+        && data.characterId is string && data.characterId.size() >= 1 && data.characterId.size() <= 128 && data.characterId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.isPublicStats is bool && data.isPublicStats == true
+        && data.userCount is int && data.userCount >= 0 && data.userCount <= 100000000
+        && data.usageCount is int && data.usageCount >= 0 && data.usageCount <= 1000000000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCharacterParticipant(data) {
+      return data.keys().hasAll(['uid', 'characterId', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'characterId', 'createdAt'])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.uid == request.auth.uid
+        && data.characterId is string && data.characterId.size() >= 1 && data.characterId.size() <= 128 && data.characterId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.createdAt is timestamp;
+    }
+
+    // --- Collection: /users/{userId} ---
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == userId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && isOwner(userId)
+        && existing().uid == userId
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Sync Google display profile
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'updatedAt'])
+          // Action: Save onboarding & personalization preferences
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'preferencesCompleted', 'personaNickname', 'userGender',
+            'preferredCharGender', 'romanceOrientation',
+            'favoriteCategories', 'favoriteTraits', 'updatedAt'
+          ])
+          // Action: Mark onboarding skipped/dismissed
+          || incoming().diff(existing()).affectedKeys().hasOnly(['preferencesCompleted', 'updatedAt'])
+          // Action: Configure or rotate client-side E2EE chat encryption vault metadata
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'encryptionSalt', 'encryptionWrappedKey', 'encryptionWrapIv',
+            'encryptionIterations', 'encryptionVersion', 'updatedAt'
+          ])
+        );
+
+      allow delete: if false;
+    }
+
+    // --- Collection: /characters/{characterId} ---
+    match /characters/{characterId} {
+      allow get: if isValidId(characterId)
+        && (existing().visibility == 'public' || (isSignedIn() && existing().ownerId == request.auth.uid));
+
+      allow list: if existing().visibility == 'public'
+        || (isSignedIn() && existing().ownerId == request.auth.uid);
+
+      allow create: if isVerifiedUser()
+        && isValidId(characterId)
+        && isValidCharacter(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(characterId)
+        && isValidCharacter(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Full character settings update
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'title', 'category', 'gender', 'tagline', 'personality',
+            'backstory', 'greeting', 'speakingStyle', 'portraitPreset', 'customPortraitUrl',
+            'visibility', 'creatorName', 'updatedAt'
+          ])
+          // Action: Quick visibility toggle (also supports backfilling creatorName on legacy docs)
+          || incoming().diff(existing()).affectedKeys().hasOnly(['visibility', 'creatorName', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['visibility', 'updatedAt'])
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(characterId)
+        && existing().ownerId == request.auth.uid;
+    }
+
+    // --- Collection: /conversations/{conversationId} ---
+    match /conversations/{conversationId} {
+      allow get: if isSignedIn() && isValidId(conversationId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && isValidId(conversationId)
+        && isValidConversation(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(conversationId)
+        && isValidConversation(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().characterId == existing().characterId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Update conversation activity after message or reset
+          incoming().diff(existing()).affectedKeys().hasOnly(['lastMessagePreview', 'messageCount', 'updatedAt'])
+          // Action: Change scene mood
+          || incoming().diff(existing()).affectedKeys().hasOnly(['sceneMood', 'updatedAt'])
+          // Action: Sync updated character display metadata
+          || incoming().diff(existing()).affectedKeys().hasOnly(['characterName', 'characterTitle', 'portraitPreset', 'updatedAt'])
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(conversationId)
+        && existing().ownerId == request.auth.uid;
+
+      // --- Subcollection: /conversations/{conversationId}/messages/{messageId} ---
+      match /messages/{messageId} {
+        allow get: if isSignedIn()
+          && isValidId(conversationId)
+          && isValidId(messageId)
+          && existing().ownerId == request.auth.uid
+          && exists(/databases/$(database)/documents/conversations/$(conversationId))
+          && get(/databases/$(database)/documents/conversations/$(conversationId)).data.ownerId == request.auth.uid;
+
+        allow list: if isSignedIn()
+          && isValidId(conversationId)
+          && existing().ownerId == request.auth.uid
+          && exists(/databases/$(database)/documents/conversations/$(conversationId))
+          && get(/databases/$(database)/documents/conversations/$(conversationId)).data.ownerId == request.auth.uid;
+
+        allow create: if isVerifiedUser()
+          && isValidId(conversationId)
+          && isValidId(messageId)
+          && isValidMessage(incoming())
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/conversations/$(conversationId))
+          && get(/databases/$(database)/documents/conversations/$(conversationId)).data.ownerId == request.auth.uid;
+
+        allow update: if false;
+
+        allow delete: if isVerifiedUser()
+          && isValidId(conversationId)
+          && isValidId(messageId)
+          && existing().ownerId == request.auth.uid
+          && exists(/databases/$(database)/documents/conversations/$(conversationId))
+          && get(/databases/$(database)/documents/conversations/$(conversationId)).data.ownerId == request.auth.uid;
+      }
+    }
+
+    // --- Collection: /characterStats/{characterId} ---
+    match /characterStats/{characterId} {
+      allow get: if isValidId(characterId) && existing().isPublicStats == true;
+      allow list: if existing().isPublicStats == true;
+
+      allow create: if isVerifiedUser()
+        && isValidId(characterId)
+        && isValidCharacterStats(incoming())
+        && incoming().characterId == characterId
+        && incoming().userCount == 1
+        && incoming().usageCount == 1
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/characterStats/$(characterId)/participants/$(request.auth.uid));
+
+      allow update: if isVerifiedUser()
+        && isValidId(characterId)
+        && isValidCharacterStats(incoming())
+        && existing().characterId == characterId
+        && incoming().characterId == existing().characterId
+        && incoming().isPublicStats == existing().isPublicStats
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Returning participant increments usageCount by exactly 1
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['usageCount', 'updatedAt'])
+            && incoming().usageCount == existing().usageCount + 1
+            && exists(/databases/$(database)/documents/characterStats/$(characterId)/participants/$(request.auth.uid))
+          )
+          // Action: First-time participant atomically increments both userCount and usageCount by 1
+          || (
+            incoming().diff(existing()).affectedKeys().hasOnly(['userCount', 'usageCount', 'updatedAt'])
+            && incoming().userCount == existing().userCount + 1
+            && incoming().usageCount == existing().usageCount + 1
+            && !exists(/databases/$(database)/documents/characterStats/$(characterId)/participants/$(request.auth.uid))
+            && existsAfter(/databases/$(database)/documents/characterStats/$(characterId)/participants/$(request.auth.uid))
+          )
+        );
+
+      allow delete: if false;
+
+      // --- Subcollection: /characterStats/{characterId}/participants/{userId} ---
+      match /participants/{userId} {
+        allow get: if isSignedIn() && isValidId(characterId) && isValidId(userId) && isOwner(userId);
+        allow list: if false;
+
+        allow create: if isVerifiedUser()
+          && isValidId(characterId)
+          && isValidId(userId)
+          && isOwner(userId)
+          && isValidCharacterParticipant(incoming())
+          && incoming().uid == userId
+          && incoming().characterId == characterId
+          && incoming().createdAt == request.time
+          && existsAfter(/databases/$(database)/documents/characterStats/$(characterId));
+
+        allow update, delete: if false;
+      }
+    }
+  }
+}

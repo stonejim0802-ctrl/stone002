@@ -1,0 +1,6 @@
+{
+  "name": "星語集 Lumina Tales",
+  "description": "全年齡向沉浸式 AI 角色對話與互動故事平台，探索原創角色、即時串流對話並打造專屬角色設定。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
