@@ -274,7 +274,28 @@ function isSafePublicCloudEndpoint(rawUrl: string): boolean {
 }
 
 const DEFAULT_PUBLIC_CLOUD_AI_URL = 'https://text.pollinations.ai/openai';
-const DEFAULT_PUBLIC_CLOUD_AI_MODEL = 'openai';
+// Free Classic API model ids, verified live on 2026-12-10 via
+// GET https://text.pollinations.ai/openai/models: the Classic API lists a
+// single model, `openai-fast`, with aliases `openai`, `gpt-oss`,
+// `gpt-oss-20b` and `ovh-reasoning`. The canonical id is used as the
+// default so the proxy never depends on alias resolution.
+const DEFAULT_PUBLIC_CLOUD_AI_MODEL = 'openai-fast';
+// Free Classic API model ids, verified live on 2026-12-10 via
+// GET https://text.pollinations.ai/openai/models. Every known alias maps to
+// the single canonical id; any other value (the deployed app once sent
+// "100" and Pollinations answered HTTP 404: Model "100" isn't on the
+// Classic API) falls back to it instead of being forwarded upstream.
+const PUBLIC_CLOUD_AI_MODEL_ALIASES: Record<string, string> = {
+  'openai-fast': 'openai-fast',
+  openai: 'openai-fast',
+  'gpt-oss': 'openai-fast',
+  'gpt-oss-20b': 'openai-fast',
+  'ovh-reasoning': 'openai-fast',
+};
+
+function resolvePublicCloudAiModel(rawModel: string): string {
+  return PUBLIC_CLOUD_AI_MODEL_ALIASES[rawModel.trim()] ?? DEFAULT_PUBLIC_CLOUD_AI_MODEL;
+}
 
 function getPublicCloudAiSettings(): {
   configured: boolean;
@@ -299,7 +320,7 @@ function getPublicCloudAiSettings(): {
     configured: true,
     endpointUrl: DEFAULT_PUBLIC_CLOUD_AI_URL,
     apiKey: '',
-    model: (process.env.CLOUD_AI_MODEL || '').trim() || DEFAULT_PUBLIC_CLOUD_AI_MODEL,
+    model: resolvePublicCloudAiModel(process.env.CLOUD_AI_MODEL || ''),
     isDefaultPublic: true,
   };
 }
@@ -485,9 +506,11 @@ async function startServer() {
       if (!upstream.ok) {
         const errSnippet = (await upstream.text().catch(() => '')).slice(0, 140);
         const friendlyErr =
-          upstream.status === 402 || upstream.status === 429
-            ? '免費公共雲端節點正在冷卻中（約 45 秒），請稍候片刻再試，或改選「下載至本地使用」立即享無冷卻、免費無限暢聊。'
-            : `雲端 AI 服務回應異常（HTTP ${upstream.status}）${errSnippet ? `：${errSnippet}` : ''}`;
+          upstream.status === 404
+            ? '免費公共雲端 AI 設定的模型目前無法使用（HTTP 404，雲端模型已變更或下架），請改選「下載至本地使用」免費開源模型，或稍後再試。'
+            : upstream.status === 402 || upstream.status === 429
+              ? '免費公共雲端節點正在冷卻中（約 45 秒），請稍候片刻再試，或改選「下載至本地使用」立即享無冷卻、免費無限暢聊。'
+              : `雲端 AI 服務回應異常（HTTP ${upstream.status}）${errSnippet ? `：${errSnippet}` : ''}`;
         if (!closed) {
           res.write(`data: ${JSON.stringify({ error: friendlyErr })}\n\n`);
           res.end();
